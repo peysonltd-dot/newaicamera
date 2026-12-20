@@ -5,6 +5,8 @@ const cors = require('cors');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+// Generated from the Unicode cmap of each bundled regular font.
+const plateGlyphs = require('./plate-glyphs.json');
 
 const app = express();
 const PORT = Number(process.env.PORT || 10000);
@@ -111,11 +113,27 @@ function normalizeFonts(fonts) {
   return fonts.map(({ builtIn, ...font }) => ({ ...font, enabled: font.enabled !== false }));
 }
 
+// Seed a new event only. Staff can disable or delete any entry, including these.
+function nameplateFonts() {
+  return [
+    { id: 'plate-jhenghei', name: '微軟正黑體', language: 'zh', localName: 'Microsoft JhengHei' },
+    { id: 'plate-peak', name: '隨峰體', language: 'zh', asset: 'peak/ThePeakFontBeta.ttf' },
+    { id: 'plate-aguafina', name: 'Aquafina Script', language: 'en', asset: 'aguafinascript/regular.ttf', productionName: 'Aguafina Script' },
+    { id: 'plate-alegreya', name: 'Alegreya', language: 'en', asset: 'alegreya/regular.ttf' }
+  ].map(font => ({ ...font, enabled: true, family: font.id.replace('-', '_') }));
+}
+
+function availableFonts() {
+  return store.config.fonts.filter(font => font.enabled !== false &&
+    (store.config.nameplateMode ? ['zh', 'en'].includes(font.language) : !font.language));
+}
+
 function defaultStore() {
   return {
     config: {
       eventName: '現場雷雕體驗',
       eventSubtitle: '自由打字・手寫簽名・專屬創作',
+      nameplateMode: false,
       modes: ['handwriting', 'typing'],
       productColors: [
         { id: 'yellow', name: '黃', en: 'Yellow', swatch: '#d99a00', image: '/assets/passholder-yellow.webp' },
@@ -148,7 +166,10 @@ function defaultStore() {
 function ensureStore() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(STORE_FILE)) {
-    fs.writeFileSync(STORE_FILE, JSON.stringify(defaultStore(), null, 2));
+    const fresh = defaultStore();
+    fresh.config.nameplateMode = true;
+    fresh.config.fonts.unshift(...nameplateFonts());
+    fs.writeFileSync(STORE_FILE, JSON.stringify(fresh, null, 2));
   }
 }
 
@@ -192,7 +213,8 @@ function saveStore() {
 function publicConfig() {
   return {
     ...store.config,
-    fonts: store.config.fonts.filter((font) => font.enabled !== false).map(({ data, ...font }) => (
+    ...(store.config.nameplateMode ? { modes: ['typing'], eventSubtitle: '名牌雷雕' } : {}),
+    fonts: availableFonts().map(({ data, ...font }) => (
       data
         ? { ...font, url: '/api/fonts/' + encodeURIComponent(font.id) }
         : font
@@ -253,6 +275,10 @@ function ticketContent(job) {
     '<CB>------------------------</CB><BR>',
     '<C>' + safeText(config.ticketMessage, 60) + '</C><BR>'
   ];
+  if (job.nameplate) {
+    lines.push('<C>' + (job.language === 'zh' ? '中文' : '英文') + '・' +
+      safeText(job.fontName, 40).replace(/[<>]/g, '') + '</C><BR>');
+  }
   if (job.productColorName || job.productColor) {
     lines.push('<C>商品顏色：' + safeText(job.productColorName || job.productColor, 12) + '</C><BR>');
   }
@@ -346,22 +372,55 @@ app.get('/api/config', (req, res) => {
   res.json({ success: true, config: publicConfig() });
 });
 
+function orderReceipt(job) {
+  return { success: true, job: {
+    id: job.id,
+    displayNumber: safeText(store.config.ticketPrefix, 8) + job.id,
+    status: job.status,
+    printStatus: job.printStatus
+  } };
+}
+
 app.post('/api/jobs', (req, res) => {
-  const text = safeText(req.body?.text, store.config.maxChars);
+  const nameplate = req.body?.nameplate === true;
+  if (nameplate !== store.config.nameplateMode) {
+    return res.status(409).json({ success: false, error: '場次已切換，請重新整理頁面' });
+  }
+  const language = req.body?.language;
+  const requestId = req.body?.requestId;
+  const text = nameplate ? String(req.body?.text || '').trim().normalize('NFC') : safeText(req.body?.text, store.config.maxChars);
   const hasHandwriting = Boolean(req.body?.hasHandwriting);
+  if (nameplate) {
+    if (typeof req.body.text !== 'string' || !text || [...text].length > store.config.maxChars ||
+        /[\r\n\t]/.test(text) || hasHandwriting || req.body.productColor || req.body.orientation ||
+        !['zh','en'].includes(language) || typeof requestId !== 'string' || !/^[a-f0-9-]{32,36}$/i.test(requestId)) {
+      return res.status(400).json({ success: false, error: '請確認姓名或暱稱、字數及語言' });
+    }
+    const existing = store.jobs.find(job => job.requestId === requestId);
+    if (existing) return res.json(orderReceipt(existing));
+    if (language === 'en' && /\p{Script=Han}/u.test(text)) {
+      return res.status(400).json({ success: false, error: '姓名含有中文字，請選擇中文' });
+    }
+  }
   const mode = text && hasHandwriting ? 'combined' : (text ? 'typing' : 'handwriting');
   if (!text && !hasHandwriting) {
     return res.status(400).json({ success: false, error: '請輸入文字或寫下簽名' });
   }
-  if (text && !store.config.modes.includes('typing')) {
+  if (!nameplate && text && !store.config.modes.includes('typing')) {
     return res.status(400).json({ success: false, error: '此場次目前未開放打字功能' });
   }
   if (hasHandwriting && !store.config.modes.includes('handwriting')) {
     return res.status(400).json({ success: false, error: '此場次目前未開放手寫功能' });
   }
-  const selectedFont = store.config.fonts.find((font) => font.id === req.body?.fontId && font.enabled !== false);
+  const selectedFont = availableFonts().find(font => font.id === req.body?.fontId &&
+    (!nameplate || font.language === language));
   if (text && !selectedFont) {
     return res.status(409).json({ success: false, code: 'FONT_UNAVAILABLE', error: '字體已停用或尚未選擇，請重新選擇字體' });
+  }
+  if (nameplate && selectedFont.asset) {
+    const glyphs = plateGlyphs[selectedFont.asset.split('/')[0]];
+    const missing = [...text].find(ch => !glyphs?.includes(ch));
+    if (missing) return res.status(400).json({ success: false, error: '這款字體沒有「' + missing + '」，請改選其他字體或調整內容' });
   }
   const productColor = safeText(req.body?.productColor, 20);
   const selectedColor = productColor
@@ -380,7 +439,7 @@ app.post('/api/jobs', (req, res) => {
   if (orientation && !selectedOrientation) {
     return res.status(400).json({ success: false, error: '雷雕方向不正確' });
   }
-  if (!validateDataUrl(req.body?.png)) {
+  if (!nameplate && !validateDataUrl(req.body?.png)) {
     return res.status(400).json({ success: false, error: '圖檔格式錯誤或檔案過大' });
   }
 
@@ -397,8 +456,10 @@ app.post('/api/jobs', (req, res) => {
     fontId: safeText(req.body?.fontId, 60),
     fontName: text ? selectedFont.name : '',
     strokeWidth: Number(req.body?.strokeWidth || 0),
-    png: req.body.png,
-    thumbnail: validateDataUrl(req.body?.thumbnail) ? req.body.thumbnail : '',
+    ...(nameplate ? { nameplate, language, requestId, outputWidth: store.config.outputWidth,
+      canvasRatio: store.config.canvasRatio, productionName: selectedFont.productionName || selectedFont.name } : {}),
+    png: nameplate ? '' : req.body.png,
+    thumbnail: !nameplate && validateDataUrl(req.body?.thumbnail) ? req.body.thumbnail : '',
     status: 'waiting',
     printerId: findPrinter(store.config.selectedPrinter).id,
     printerName: findPrinter(store.config.selectedPrinter).name,
@@ -411,15 +472,7 @@ app.post('/api/jobs', (req, res) => {
   store.jobs.unshift(job);
   saveStore();
 
-  res.json({
-    success: true,
-    job: {
-      id: job.id,
-      displayNumber: safeText(store.config.ticketPrefix, 8) + job.id,
-      status: job.status,
-      printStatus: job.printStatus
-    }
-  });
+  res.json(orderReceipt(job));
 
   if (store.config.autoPrint) setImmediate(() => printJob(job));
 });
@@ -519,7 +572,9 @@ app.post('/api/admin/restore-backup', requireAdmin, (req, res) => {
   const jobs = incoming.jobs.map((job) => {
     if (!job || typeof job !== 'object') return null;
     const id = safeText(job.id, 20);
-    if (!id || !validateDataUrl(job.png)) return null;
+    const textOrder = job.nameplate === true && job.mode === 'typing' && ['zh', 'en'].includes(job.language)
+      && typeof job.text === 'string' && job.text.trim() && job.fontName && job.fontId && job.png === '';
+    if (!id || (!textOrder && !validateDataUrl(job.png))) return null;
     return {
       ...job,
       id,
@@ -532,7 +587,7 @@ app.post('/api/admin/restore-backup', requireAdmin, (req, res) => {
   if (jobs.length !== incoming.jobs.length) {
     return res.status(400).json({
       success: false,
-      error: '備份中有訂單缺少有效 PNG，為避免遺失資料已停止還原'
+      error: '備份中有訂單缺少有效 PNG 或名牌資料，為避免遺失資料已停止還原'
     });
   }
 
@@ -637,6 +692,7 @@ app.put('/api/admin/config', requireAdmin, (req, res) => {
     ...store.config,
     eventName: safeText(input.eventName ?? store.config.eventName, 50),
     eventSubtitle: safeText(input.eventSubtitle ?? store.config.eventSubtitle, 80),
+    nameplateMode: typeof input.nameplateMode === 'boolean' ? input.nameplateMode : store.config.nameplateMode,
     modes: allowedModes.length ? allowedModes : ['handwriting'],
     disabledProductColors,
     maxChars: Math.min(50, Math.max(1, Number(input.maxChars || store.config.maxChars))),
@@ -664,7 +720,8 @@ app.post('/api/admin/fonts', requireAdmin, (req, res) => {
     return res.status(400).json({ success: false, error: '字體檔案不可超過 9MB' });
   }
   const id = 'font-' + crypto.randomBytes(6).toString('hex');
-  store.config.fonts.push({ id, name, family: 'Peyson_' + id.replace(/-/g, '_'), data, mime, enabled: req.body?.enabled === true });
+  const language = ['zh', 'en'].includes(req.body?.language) ? req.body.language : '';
+  store.config.fonts.push({ id, name, family: 'Peyson_' + id.replace(/-/g, '_'), data, mime, language, enabled: req.body?.enabled === true });
   saveStore();
   res.json({ success: true, font: store.config.fonts.at(-1) });
 });

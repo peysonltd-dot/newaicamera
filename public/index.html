@@ -21,10 +21,30 @@
     <header class="brand-header">
       <div class="eyebrow">PEYSON LIVE ENGRAVING</div>
       <h1 id="eventName">現場雷雕體驗</h1>
-      <p id="eventSubtitle">自由打字・手寫簽名・專屬創作</p>
+      <p id="eventSubtitle"></p>
     </header>
 
-    <section id="editorStep" class="panel editor-panel">
+    <form id="plateStep" class="panel hidden" autocomplete="off">
+      <label class="plate-label" for="plateName"><span>1</span>雕刻內容</label>
+      <div class="text-input-wrap">
+        <input id="plateName" type="text" required placeholder="請輸入姓名或暱稱" autocapitalize="off" spellcheck="false" aria-describedby="plateCount">
+        <span id="plateCount"></span>
+      </div>
+      <div class="plate-label" id="languageLabel"><span>2</span>選擇語言</div>
+      <div id="plateLanguages" class="plate-options" role="group" aria-labelledby="languageLabel">
+        <button type="button" data-language="zh" aria-pressed="false">中文</button>
+        <button type="button" data-language="en" aria-pressed="false">英文</button>
+      </div>
+      <div class="plate-label" id="fontLabel"><span>3</span>挑選字體</div>
+      <div id="plateFonts" class="plate-options" role="group" aria-labelledby="fontLabel" aria-live="polite"></div>
+      <p id="plateError" role="alert"></p>
+      <div class="plate-footer">
+        <p>每個名牌雷雕約需 <strong>3 分鐘</strong>，請確認內容後送出。</p>
+        <button id="plateSubmit" class="primary-button" type="submit" disabled>送出取號</button>
+      </div>
+    </form>
+
+    <section id="editorStep" class="panel editor-panel hidden">
       <div class="editor-heading">
         <div>
           <div class="step-kicker">DESIGN</div>
@@ -78,6 +98,7 @@
       <div class="step-kicker">登記完成</div>
       <h2>您的取件號碼</h2>
       <div id="ticketNumber" class="ticket-number">001</div>
+      <div id="plateWait" class="hidden">每個名牌雷雕約需 <strong>3 分鐘</strong>。<br>若現場人潮較多，還請耐心稍候唷！<br>感謝您的理解與等待。</div>
       <p id="printMessage">票券將由出票機自動印出，請妥善保留。</p>
       <button id="newOrderButton" class="primary-button bilingual-button" type="button"><span class="button-main">下一位</span><small class="button-en">Next</small></button>
     </section>

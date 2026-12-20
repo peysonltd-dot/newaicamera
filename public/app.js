@@ -405,14 +405,113 @@
     }
   }
 
+  function initNameplate() {
+    const form = $('#plateStep');
+    const input = $('#plateName');
+    const submit = $('#plateSubmit');
+    const languages = [...$('#plateLanguages').children];
+    const choices = $('#plateFonts');
+    const error = $('#plateError');
+    let language, fontId, requestId;
+    document.body.classList.add('plate-mode');
+    $('#plateWait').classList.remove('hidden');
+
+    function update() {
+      const length = [...input.value.trim().normalize('NFC')].length;
+      const max = state.config.maxChars;
+      $('#plateCount').textContent = length + ' / ' + max;
+      error.textContent = length > max ? '最多可輸入 ' + max + ' 個字' :
+        language === 'en' && /\p{Script=Han}/u.test(input.value) ? '姓名含有中文字，請選擇中文' : '';
+      submit.disabled = state.submitting || !length || !fontId || Boolean(error.textContent);
+    }
+
+    function chooseLanguage(value) {
+      language = value;
+      fontId = null;
+      languages.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.language === language)));
+      choices.replaceChildren();
+      const fonts = state.config.fonts.filter(font => font.language === language);
+      if (!fonts.length) {
+        const hint = document.createElement('div');
+        hint.className = 'plate-hint';
+        hint.textContent = language ? '此語言暫無開放的字體，請洽工作人員' : '請先選擇中文或英文';
+        choices.append(hint);
+      }
+      for (const font of fonts) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = font.name;
+        button.setAttribute('aria-pressed', 'false');
+        button.addEventListener('click', () => {
+          fontId = font.id;
+          for (const item of choices.children) item.setAttribute('aria-pressed', String(item === button));
+          update();
+        });
+        choices.append(button);
+      }
+      update();
+    }
+
+    function reset() {
+      requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+      input.value = '';
+      chooseLanguage('');
+      $('#successStep').classList.add('hidden');
+      form.classList.remove('hidden');
+      window.scrollTo(0, 0);
+    }
+    languages.forEach(button => button.addEventListener('click', () => {
+      if (language !== button.dataset.language) chooseLanguage(button.dataset.language);
+    }));
+    input.addEventListener('input', update);
+    $('#newOrderButton').addEventListener('click', reset);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled || state.submitting) return;
+      state.submitting = true;
+      submit.disabled = true;
+      $('#loadingOverlay').classList.remove('hidden');
+      try {
+        const result = await request('/api/jobs', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ nameplate: true, text: input.value.trim(), language, fontId, requestId })
+        });
+        $('#ticketNumber').textContent = result.job.displayNumber;
+        $('#printMessage').textContent = state.config.autoPrint ?
+          '請保留票券，憑號取件。' : '請記住此號碼，完成後依號碼取件。';
+        form.classList.add('hidden');
+        input.value = '';
+        $('#successStep').classList.remove('hidden');
+        window.scrollTo(0, 0);
+      } catch (err) {
+        if (err.code === 'FONT_UNAVAILABLE') {
+          try {
+            const { config } = await request('/api/config');
+            if (config.nameplateMode) state.config = config;
+          } catch { /* A subsequent retry will recheck availability. */ }
+          chooseLanguage(language);
+        }
+        error.textContent = err.message;
+      } finally {
+        $('#loadingOverlay').classList.add('hidden');
+        state.submitting = false;
+        submit.disabled = !fontId || !input.value.trim();
+      }
+    });
+    reset();
+  }
+
   async function init() {
     try {
       const result = await request('/api/config');
       state.config = result.config;
-      state.strokeWidth = Number(state.config.defaultHandwritingWidth || state.config.handwritingWidths[1] || 10);
-      state.fontId = state.config.fonts[0]?.id || null;
       $('#eventName').textContent = state.config.eventName;
       $('#eventSubtitle').textContent = state.config.eventSubtitle;
+      if (state.config.nameplateMode) return initNameplate();
+      $('#editorStep').classList.remove('hidden');
+      $('#newOrderButton').addEventListener('click', resetEditor);
+      state.strokeWidth = Number(state.config.defaultHandwritingWidth || state.config.handwritingWidths[1] || 10);
+      state.fontId = state.config.fonts[0]?.id || null;
       $('#textInput').maxLength = Number(state.config.maxChars);
       $('#typingTools').classList.toggle('hidden', !state.config.modes.includes('typing'));
       $('#handwritingTools').classList.toggle('hidden', !state.config.modes.includes('handwriting'));
@@ -428,7 +527,6 @@
     }
   }
 
-  $('#newOrderButton').addEventListener('click', resetEditor);
   $('#undoButton').addEventListener('click', () => {
     const stroke = state.strokes.pop();
     if (stroke) state.redo.push(stroke);
@@ -452,6 +550,7 @@
   });
   $('#submitButton').addEventListener('click', submit);
   window.addEventListener('resize', () => {
+    if (!state.config || state.config.nameplateMode) return;
     clearTimeout(configureCanvas.timer);
     configureCanvas.timer = setTimeout(configureCanvas, 120);
   });

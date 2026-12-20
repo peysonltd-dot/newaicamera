@@ -56,6 +56,37 @@ test('font visibility preserves the catalog, jobs, settings and backup state', a
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 
   await start();
+  const initial = await backup();
+  assert.equal(initial.config.nameplateMode, true);
+  assert.deepEqual((await publicFonts()).map(font => [font.language, font.name]), [
+    ['zh', '微軟正黑體'], ['zh', '隨峰體'], ['en', 'Aquafina Script'], ['en', 'Alegreya']
+  ]);
+  await api('/api/admin/config', 'PUT', { autoPrint: false });
+  const plate = { nameplate: true, requestId: crypto.randomUUID(), language: 'zh', text: '王小明', fontId: 'plate-peak' };
+  await api('/api/jobs', 'POST', { ...plate, text: 'Amy', language: 'en' }, 409);
+  await api('/api/jobs', 'POST', { ...plate, text: '王𠀀' }, 400);
+  await api('/api/jobs', 'POST', { ...plate, hasHandwriting: true }, 400);
+  await api('/api/jobs', 'POST', { ...plate, text: '   ' }, 400);
+  await api('/api/jobs', 'POST', { ...plate, text: 'A'.repeat(21) }, 400);
+  await toggle(plate.fontId, false);
+  await api('/api/jobs', 'POST', plate, 409);
+  await toggle(plate.fontId, true);
+  const receipts = await Promise.all([1,2].map(() => api('/api/jobs', 'POST', plate)));
+  assert.equal(receipts[0].job.id, '001');
+  assert.deepEqual(receipts[1], receipts[0]);
+  const plateBackup = await backup();
+  assert.equal(plateBackup.jobs.length, 1);
+  assert.equal(plateBackup.jobs[0].fontName, '隨峰體');
+  assert.equal(plateBackup.jobs[0].language, 'zh');
+  await api('/api/admin/restore-backup', 'POST', { confirmation: '還原活動資料', backup: plateBackup });
+  assert.deepEqual(await backup(), plateBackup);
+  await api('/api/admin/config', 'PUT', { nameplateMode: false, autoPrint: false });
+  assert.equal((await publicFonts()).length, 10);
+  await api('/api/jobs', 'POST', plate, 409);
+  // The remainder exercises a store from before the nameplate flow.
+  delete initial.config.nameplateMode;
+  initial.config.fonts = initial.config.fonts.filter(font => !font.language);
+  await api('/api/admin/restore-backup', 'POST', { confirmation: '還原活動資料', backup: initial });
   const originalConfig = (await backup()).config;
   assert.equal(originalConfig.fonts.length, 10);
   assert.ok(originalConfig.fonts.every((font) => font.enabled && !font.builtIn));

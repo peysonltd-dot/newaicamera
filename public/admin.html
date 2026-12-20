@@ -79,10 +79,19 @@
           <article class="setting-card">
             <h3>前台顯示</h3>
             <label>活動名稱<input name="eventName" required></label>
-            <label>副標題<input name="eventSubtitle"></label>
-            <div class="setting-label">開放功能</div>
-            <label class="check-row"><input name="modeHandwriting" type="checkbox"> 手寫簽名</label>
-            <label class="check-row"><input name="modeTyping" type="checkbox"> 輸入文字</label>
+            <label>操作流程
+              <select name="editor">
+                <option value="plate">名牌雷雕（中文／英文，免預覽）</option>
+                <option value="standard">一般手寫／打字</option>
+              </select>
+            </label>
+            <div id="standardSettings">
+              <label>副標題<input name="eventSubtitle"></label>
+              <div class="setting-label">開放功能</div>
+              <label class="check-row"><input name="modeHandwriting" type="checkbox"> 手寫簽名</label>
+              <label class="check-row"><input name="modeTyping" type="checkbox"> 輸入文字</label>
+            </div>
+            <p id="plateSettings">輸入姓名、選擇語言與字體後直接取號。請在「字體管理」勾選名牌場次使用的字體。</p>
           </article>
           <article class="setting-card">
             <h3>輸出設定</h3>
@@ -134,6 +143,13 @@
           <form id="fontUploadForm" class="setting-card">
             <h3>上傳活動字體</h3>
             <label>前台顯示名稱<input id="fontNameInput" required placeholder="例如：手寫風"></label>
+            <label>適用流程
+              <select id="fontLanguage">
+                <option value="">一般手寫／打字</option>
+                <option value="zh">名牌・中文</option>
+                <option value="en">名牌・英文</option>
+              </select>
+            </label>
             <label>字體檔案<input id="fontFileInput" type="file" accept=".ttf,.otf,.woff,.woff2,font/*" required></label>
             <p>支援 TTF、OTF、WOFF、WOFF2，請確認具有活動及商用授權。</p>
             <label class="check-row"><input id="fontEnabledInput" type="checkbox">上傳後開放前台使用</label>
@@ -141,7 +157,7 @@
           </form>
           <div>
             <h3>字體庫</h3>
-            <p class="font-library-help">勾選「前台使用」即儲存。取消勾選只隱藏，字體及既有訂單均保留。前台重新整理後更新清單。</p>
+            <p class="font-library-help">勾選即儲存，僅套用於對應流程。取消勾選會隱藏字體並保留既有訂單。前台重新整理後更新清單。</p>
             <div id="adminFontList" class="admin-font-list"></div>
           </div>
         </div>

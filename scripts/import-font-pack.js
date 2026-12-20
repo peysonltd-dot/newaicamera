@@ -37,6 +37,7 @@ async function importFontPack({ baseUrl, manifestPath, password, apply = false, 
     return result;
   }
   const initial = (await api('/api/admin/config')).config;
+  if (initial.nameplateMode) throw new Error('Use the nameplate language selector in font management for this event.');
   if (initial.fonts.some((font) => typeof font.enabled !== 'boolean' || font.builtIn !== undefined)) {
     throw new Error('Deploy the font visibility feature before importing this pack.');
   }
@@ -46,7 +47,7 @@ async function importFontPack({ baseUrl, manifestPath, password, apply = false, 
   const backup = await api('/api/admin/backup');
   const backupPath = path.join(backupDirectory, `before-font-import-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.json`);
   fs.writeFileSync(backupPath, JSON.stringify(backup), { mode: 0o600, flag: 'wx' });
-  const catalog = [...initial.fonts];
+  const catalog = initial.fonts.filter(font => !font.language);
   const selected = [];
   // Upload disabled first. No previous choices are hidden if a file fails to upload.
   for (const entry of entries) {

@@ -109,6 +109,7 @@
         : (job.mode === 'combined' ? ((job.text || '文字') + '＋手寫') : (job.text || '文字雷雕'));
       const line1 = document.createElement('small');
       const details = [];
+      if (job.nameplate) details.push('名牌', job.language === 'zh' ? '中文' : '英文');
       if (job.productColorName) details.push(job.productColorName + '色商品');
       if (job.orientationName) details.push(job.orientationName + '雷雕');
       details.push(statusName(job.status), formatTime(job.createdAt));
@@ -123,6 +124,9 @@
       fontLine.textContent = job.mode === 'handwriting'
         ? '字體：手寫（不使用字體）'
         : '字體：' + (job.fontName || (job.fontId ? '無法辨識（' + job.fontId + '）' : '未記錄'));
+      if (job.productionName && job.productionName !== job.fontName) {
+        fontLine.textContent += '（製作：' + job.productionName + '）';
+      }
       meta.appendChild(fontLine);
 
       if (job.thumbnail) {
@@ -135,6 +139,12 @@
 
       const actions = document.createElement('div');
       actions.className = 'job-actions';
+      if (job.nameplate) {
+        actions.appendChild(button('複製姓名', 'mini-button', async () => {
+          try { await navigator.clipboard.writeText(job.text); toast('姓名已複製'); }
+          catch { toast('無法使用剪貼簿，請選取姓名複製'); }
+        }));
+      }
       if (job.status === 'waiting' || job.status === 'processing') {
         actions.appendChild(button('完成', 'mini-button dark', () => updateJob(job.id, 'completed')));
       }
@@ -201,9 +211,47 @@
     } catch (error) { toast(error.message); }
   }
 
+  // Render on the production device only, keeping the ordering tablet independent
+  // of font availability. Never export a silent substitute for a missing typeface.
+  async function platePng(job) {
+    const font = state.config?.fonts.find(f => f.id === job.fontId);
+    if (!font) throw new Error('找不到訂單字體，請複製姓名並依訂單指定字體製作');
+    const family = 'plate_' + font.id.replace(/[^a-zA-Z0-9]/g, '_');
+    if (!state.fontFaces.has(family)) {
+      const source = font.localName
+        ? 'local("Microsoft JhengHei"), local("微軟正黑體"), local("MicrosoftJhengHeiRegular")'
+        : 'url("' + (font.data || '/plate-fonts/' + font.asset) + '")';
+      const face = new FontFace(family, source);
+      state.fontFaces.set(family, face.load().then(loaded => document.fonts.add(loaded)));
+    }
+    try { await state.fontFaces.get(family); }
+    catch {
+      state.fontFaces.delete(family);
+      throw new Error(font.localName ? '請在已安裝微軟正黑體的電腦下載，或複製姓名製作' : '字體讀取失敗，請重新下載');
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = job.outputWidth;
+    canvas.height = Math.round(job.outputWidth / job.canvasRatio);
+    const ctx = canvas.getContext('2d');
+    ctx.font = '100px ' + family;
+    const bounds = ctx.measureText(job.text);
+    const width = bounds.actualBoundingBoxLeft + bounds.actualBoundingBoxRight;
+    const height = bounds.actualBoundingBoxAscent + bounds.actualBoundingBoxDescent;
+    if (!width || !height) throw new Error('無法產生圖檔，請核對文字與字體');
+    const scale = Math.min(canvas.width * .82 / width, canvas.height * .72 / height);
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(scale, scale);
+    ctx.fillText(job.text, (bounds.actualBoundingBoxLeft - bounds.actualBoundingBoxRight) / 2,
+      (bounds.actualBoundingBoxAscent - bounds.actualBoundingBoxDescent) / 2);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('無法產生 PNG，請再試一次');
+    return blob;
+  }
+
   async function downloadPng(job) {
     try {
-      const blob = await api('/api/admin/jobs/' + job.id + '/file/png');
+      const blob = job.nameplate && !job.hasPng ? await platePng(job) :
+        await api('/api/admin/jobs/' + job.id + '/file/png');
       if (job.status === 'waiting') {
         await api('/api/admin/jobs/' + job.id, {
           method: 'PATCH',
@@ -241,10 +289,18 @@
     }
   }
 
+  function showEditorSettings() {
+    const plate = $('#settingsForm').editor.value === 'plate';
+    $('#standardSettings').classList.toggle('hidden', plate);
+    $('#plateSettings').classList.toggle('hidden', !plate);
+  }
+
   function fillSettings() {
     const form = $('#settingsForm');
     const c = state.config;
     form.eventName.value = c.eventName;
+    form.editor.value = c.nameplateMode ? 'plate' : 'standard';
+    showEditorSettings();
     form.eventSubtitle.value = c.eventSubtitle;
     form.modeHandwriting.checked = c.modes.includes('handwriting');
     form.modeTyping.checked = c.modes.includes('typing');
@@ -266,8 +322,14 @@
       row.className = 'admin-font-item';
       const preview = document.createElement('div');
       preview.className = 'admin-font-preview';
-      preview.style.fontFamily = font.family;
-      preview.textContent = font.name + '｜現場雷雕 Aa';
+      if (font.language) {
+        preview.textContent = (font.language === 'zh' ? '名牌・中文｜' : '名牌・英文｜') + font.name;
+        if (font.productionName) preview.textContent += '（製作：' + font.productionName + '）';
+        if (font.localName) preview.textContent += '（製作電腦需安裝）';
+      } else {
+        preview.style.fontFamily = font.family;
+        preview.textContent = '一般｜' + font.name + ' Aa';
+      }
       row.appendChild(preview);
       const actions = document.createElement('div');
       actions.className = 'font-admin-actions';
@@ -318,7 +380,7 @@
         : '出票機 ' + activePrinter + ' 尚未設定';
       fillSettings();
       renderAdminFonts();
-      registerFonts(state.config.fonts).then(renderAdminFonts);
+      if (!state.config.nameplateMode) registerFonts(state.config.fonts.filter(f => !f.language)).then(renderAdminFonts);
     } catch (error) { toast(error.message); }
   }
 
@@ -328,7 +390,8 @@
     const modes = [];
     if (form.modeHandwriting.checked) modes.push('handwriting');
     if (form.modeTyping.checked) modes.push('typing');
-    if (!modes.length) return toast('至少需要開啟一種功能');
+    const nameplateMode = form.editor.value === 'plate';
+    if (!nameplateMode && !modes.length) return toast('至少需要開啟一種功能');
 
     try {
       const result = await api('/api/admin/config', {
@@ -337,7 +400,8 @@
         body: JSON.stringify({
           eventName: form.eventName.value,
           eventSubtitle: form.eventSubtitle.value,
-          modes,
+          nameplateMode,
+          modes: nameplateMode ? state.config.modes : modes,
           maxChars: Number(form.maxChars.value),
           canvasRatio: Number(form.canvasRatio.value),
           outputWidth: Number(form.outputWidth.value),
@@ -408,7 +472,7 @@
       await api('/api/admin/fonts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, data, mime: file.type, enabled: $('#fontEnabledInput').checked })
+        body: JSON.stringify({ name, data, mime: file.type, language: $('#fontLanguage').value, enabled: $('#fontEnabledInput').checked })
       });
       form.reset();
       await loadConfig();
@@ -474,6 +538,7 @@
   }));
   $('#jobSearch').addEventListener('input', renderJobs);
   $('#settingsForm').addEventListener('submit', saveSettings);
+  $('#settingsForm').editor.addEventListener('change', showEditorSettings);
   $('#resetCounterButton').addEventListener('click', resetCounter);
   $('#resetEventButton').addEventListener('click', resetEvent);
   $('#fontUploadForm').addEventListener('submit', uploadFont);
