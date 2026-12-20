@@ -14,7 +14,7 @@
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Live Print 現場客製化">
   <meta name="twitter:description" content="彩印/雷雕/燙布章/個性化現場禮品">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=plate-preview">
 </head>
 <body class="front-body">
   <main class="front-shell">
@@ -35,7 +35,7 @@
         <button type="button" data-language="zh" aria-pressed="false">中文</button>
         <button type="button" data-language="en" aria-pressed="false">英文</button>
       </div>
-      <div class="plate-label" id="fontLabel"><span>3</span>挑選字體</div>
+      <div class="plate-label" id="fontLabel"><span>3</span>挑選字體<small id="platePreviewLabel"></small></div>
       <div id="plateFonts" class="plate-options" role="group" aria-labelledby="fontLabel" aria-live="polite"></div>
       <p id="plateError" role="alert"></p>
       <div class="plate-footer">
@@ -109,6 +109,6 @@
     <b>正在送出，請稍候…</b>
   </div>
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=plate-preview"></script>
 </body>
 </html>

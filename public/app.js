@@ -40,18 +40,20 @@
   }
 
   async function ensureFontLoaded(font) {
-    const source = font?.data || font?.url;
-    if (!source) return;
+    const source = font?.data || font?.url || (font?.asset && '/plate-fonts/' + font.asset);
+    if (!source && !font?.localName) return;
     if (state.fontsLoaded.has(font.id)) return state.fontsLoaded.get(font.id);
     const loading = (async () => {
-      const face = new FontFace(font.family, 'url("' + source + '")');
+      const face = new FontFace(font.family, font.localName
+        ? 'local("Microsoft JhengHei"), local("微軟正黑體"), local("MicrosoftJhengHeiRegular")'
+        : 'url("' + source + '")');
       await face.load();
       document.fonts.add(face);
       return face;
     })();
     state.fontsLoaded.set(font.id, loading);
     try {
-      await loading;
+      return await loading;
     } catch (error) {
       state.fontsLoaded.delete(font.id);
       throw error;
@@ -412,11 +414,67 @@
     const languages = [...$('#plateLanguages').children];
     const choices = $('#plateFonts');
     const error = $('#plateError');
+    const cards = [];
     let language, fontId, requestId;
     document.body.classList.add('plate-mode');
     $('#plateWait').classList.remove('hidden');
 
+    function drawSample(card, text) {
+      const { sample, font, note, button } = card;
+      const glyphs = state.config.previewGlyphs?.[font.id];
+      const missing = glyphs && [...text].find(ch => !glyphs.includes(ch));
+      button.disabled = Boolean(missing);
+      if (missing && fontId === font.id) {
+        fontId = null;
+        button.setAttribute('aria-pressed', 'false');
+      }
+      note.textContent = missing ? '不支援「' + missing + '」' : card.message;
+      sample.hidden = Boolean(missing || !card.family);
+      if (sample.hidden || !sample.clientWidth) return;
+      const ratio = window.devicePixelRatio || 1;
+      sample.width = Math.round(sample.clientWidth * ratio);
+      sample.height = Math.round(sample.clientHeight * ratio);
+      const ctx = sample.getContext('2d');
+      ctx.font = '100px ' + card.family;
+      const m = ctx.measureText(text);
+      const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+      const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+      if (!w || !h) return;
+      // Fit actual ink, including calligraphic overhangs, without stretching.
+      const scale = Math.min(.92 * sample.width / w, .76 * sample.height / h);
+      ctx.translate(sample.width / 2, sample.height / 2);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = '#201d19';
+      ctx.fillText(text, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2,
+        (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    }
+
+    function preview() {
+      const name = input.value.trim().normalize('NFC');
+      const example = language === 'zh' ? '王小明' : 'Isabella';
+      $('#platePreviewLabel').textContent = !cards.length ? '' : name ? '姓名預覽' : '範例預覽';
+      choices.classList.toggle('long-name', [...name].length > 8);
+      for (const card of cards) drawSample(card, name || example);
+    }
+
+    async function loadSample(card) {
+      try {
+        const face = await ensureFontLoaded(card.font);
+        card.family = face.family;
+        card.message = '';
+      } catch {
+        if (card.font.localName) {
+          card.family = '"PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif';
+          card.message = '近似預覽';
+        } else {
+          card.message = '預覽載入失敗，點按重試';
+        }
+      }
+      if (choices.contains(card.button)) preview();
+    }
+
     function update() {
+      preview();
       const length = [...input.value.trim().normalize('NFC')].length;
       const max = state.config.maxChars;
       $('#plateCount').textContent = length + ' / ' + max;
@@ -430,6 +488,7 @@
       fontId = null;
       languages.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.language === language)));
       choices.replaceChildren();
+      cards.length = 0;
       const fonts = state.config.fonts.filter(font => font.language === language);
       if (!fonts.length) {
         const hint = document.createElement('div');
@@ -440,14 +499,27 @@
       for (const font of fonts) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = font.name;
+        const label = document.createElement('span');
+        label.className = 'plate-face-name';
+        label.textContent = font.name;
+        const sample = document.createElement('canvas');
+        sample.setAttribute('aria-hidden', 'true');
+        const note = document.createElement('small');
+        const card = { font, button, sample, note, message: '預覽載入中…' };
+        cards.push(card);
+        button.append(sample, note, label);
         button.setAttribute('aria-pressed', 'false');
         button.addEventListener('click', () => {
+          if (!card.family && !state.fontsLoaded.has(font.id)) {
+            card.message = '預覽載入中…';
+            loadSample(card);
+          }
           fontId = font.id;
           for (const item of choices.children) item.setAttribute('aria-pressed', String(item === button));
           update();
         });
         choices.append(button);
+        loadSample(card);
       }
       update();
     }
@@ -464,6 +536,7 @@
       if (language !== button.dataset.language) chooseLanguage(button.dataset.language);
     }));
     input.addEventListener('input', update);
+    window.addEventListener('resize', preview);
     $('#newOrderButton').addEventListener('click', reset);
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -481,6 +554,8 @@
           '請保留票券，憑號取件。' : '請記住此號碼，完成後依號碼取件。';
         form.classList.add('hidden');
         input.value = '';
+        choices.replaceChildren();
+        cards.length = 0;
         $('#successStep').classList.remove('hidden');
         window.scrollTo(0, 0);
       } catch (err) {

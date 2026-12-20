@@ -211,10 +211,15 @@ function saveStore() {
 }
 
 function publicConfig() {
+  const fonts = availableFonts();
   return {
     ...store.config,
     ...(store.config.nameplateMode ? { modes: ['typing'], eventSubtitle: '名牌雷雕' } : {}),
-    fonts: availableFonts().map(({ data, ...font }) => (
+    // Share the production glyph check with the cards; never send the guest's draft for preview.
+    ...(store.config.nameplateMode ? { previewGlyphs: Object.fromEntries(
+      fonts.filter(font => font.asset).map(font => [font.id, plateGlyphs[font.asset.split('/')[0]]])
+    ) } : {}),
+    fonts: fonts.map(({ data, ...font }) => (
       data
         ? { ...font, url: '/api/fonts/' + encodeURIComponent(font.id) }
         : font
