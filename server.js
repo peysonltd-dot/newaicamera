@@ -294,33 +294,13 @@ function findJob(id) {
 function ticketContent(job) {
   const config = store.config;
   const number = safeText(config.ticketPrefix, 8) + job.id;
-  const modeName = {
-    handwriting: '手寫簽名',
-    typing: '文字雷雕',
-    combined: '文字＋手寫'
-  }[job.mode] || '客製雷雕';
-  const lines = [
+  return [
     '<CB>' + safeText(config.eventName, 40) + '</CB><BR>',
     '<CB>------------------------</CB><BR>',
     '<CB><BOLD>' + number + '</BOLD></CB><BR>',
     '<CB>------------------------</CB><BR>',
-    '<C>' + safeText(config.ticketMessage, 60) + '</C><BR>'
-  ];
-  if (job.nameplate) {
-    lines.push('<C>' + (job.language === 'zh' ? '中文' : '英文') + '・' +
-      safeText(job.fontName, 40).replace(/[<>]/g, '') + '</C><BR>');
-  }
-  if (job.productColorName || job.productColor) {
-    lines.push('<C>商品顏色：' + safeText(job.productColorName || job.productColor, 12) + '</C><BR>');
-  }
-  if (job.orientationName || job.orientation) {
-    lines.push('<C>雷雕方向：' + safeText(job.orientationName || job.orientation, 12) + '</C><BR>');
-  }
-  lines.push(
-    '<C>' + modeName + '</C><BR>',
-    '<C>' + new Date(job.createdAt).toLocaleString('zh-TW', { hour12: false }) + '</C><BR><BR>'
-  );
-  return lines.join('');
+    '<C>' + safeText(config.ticketMessage, 60) + '</C><BR><BR>'
+  ].join('');
 }
 
 async function feieRequest(privateParams) {
