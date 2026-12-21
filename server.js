@@ -123,9 +123,35 @@ function nameplateFonts() {
   ].map(font => ({ ...font, enabled: true, family: font.id.replace('-', '_') }));
 }
 
+const FONT_SCOPES = ['zh', 'en', 'standard'];
+
+// Derive legacy assignments without mutating existing catalogs or order snapshots.
+function fontScopes(font) {
+  if (font.enabled === false) return [];
+  if (Array.isArray(font.scopes)) return FONT_SCOPES.filter(key => font.scopes.includes(key));
+  return [font.language || 'standard'];
+}
+
 function availableFonts() {
-  return store.config.fonts.filter(font => font.enabled !== false &&
-    (store.config.nameplateMode ? ['zh', 'en'].includes(font.language) : !font.language));
+  const { fonts, nameplateMode, modes } = store.config;
+  if (!nameplateMode) return modes.includes('typing')
+    ? fonts.filter(font => fontScopes(font).includes('standard')) : [];
+  // The picker expects a separate option for each language, sharing the same file/id.
+  return fonts.flatMap(font => fontScopes(font)
+    .filter(key => key === 'zh' || key === 'en')
+    .map(language => ({ ...font, language })));
+}
+
+function fontVisibility() {
+  const { nameplateMode, modes, fonts } = store.config;
+  const active = nameplateMode ? ['zh', 'en'] : modes.includes('typing') ? ['standard'] : [];
+  const visible = availableFonts();
+  return {
+    nameplateMode, active,
+    assignments: Object.fromEntries(fonts.map(font => [font.id, fontScopes(font)])),
+    groups: Object.fromEntries(active.map(key => [key, visible
+      .filter(font => key === 'standard' || font.language === key).map(font => font.id)]))
+  };
 }
 
 function defaultStore() {
@@ -216,7 +242,7 @@ function publicConfig() {
     ...store.config,
     ...(store.config.nameplateMode ? { modes: ['typing'], eventSubtitle: '' } : {}),
     // Share the production glyph check with the cards; never send the guest's draft for preview.
-    ...(store.config.nameplateMode ? { previewGlyphs: Object.fromEntries(
+    ...(fonts.some(font => font.asset) ? { previewGlyphs: Object.fromEntries(
       fonts.filter(font => font.asset).map(font => [font.id, plateGlyphs[font.asset.split('/')[0]]])
     ) } : {}),
     fonts: fonts.map(({ data, ...font }) => (
@@ -425,7 +451,7 @@ app.post('/api/jobs', (req, res) => {
   if (text && !selectedFont) {
     return res.status(409).json({ success: false, code: 'FONT_UNAVAILABLE', error: '字體已停用或尚未選擇，請重新選擇字體' });
   }
-  if (nameplate && selectedFont.asset) {
+  if (text && selectedFont.asset) {
     const glyphs = plateGlyphs[selectedFont.asset.split('/')[0]];
     const missing = [...text].find(ch => !glyphs?.includes(ch));
     if (missing) return res.status(400).json({ success: false, error: '這款字體沒有「' + missing + '」，請改選其他字體或調整內容' });
@@ -534,6 +560,9 @@ app.post('/api/admin/restore-backup', requireAdmin, (req, res) => {
   if (req.body?.confirmation !== '還原活動資料') {
     return res.status(400).json({ success: false, error: '確認文字不正確，未執行還原' });
   }
+  if (req.body.onlyIfEmpty === true && (store.jobs.length || store.counter !== 0)) {
+    return res.status(409).json({ success: false, error: '現場已有訂單或流水號，未執行還原' });
+  }
 
   const incoming = req.body?.backup;
   if (!incoming || typeof incoming !== 'object' || !incoming.config || !Array.isArray(incoming.jobs)) {
@@ -549,6 +578,7 @@ app.post('/api/admin/restore-backup', requireAdmin, (req, res) => {
     typeof font.id === 'string' &&
     typeof font.name === 'string' &&
     typeof font.family === 'string' &&
+    (font.scopes === undefined || (Array.isArray(font.scopes) && font.scopes.every(key => FONT_SCOPES.includes(key)))) &&
     (!font.data || (typeof font.data === 'string' &&
       /^data:(font\/|application\/(font|octet-stream|x-font-|vnd\.ms-fontobject)).*;base64,/i.test(font.data) &&
       font.data.length <= 12 * 1024 * 1024)) &&
@@ -674,9 +704,11 @@ app.post('/api/admin/jobs/:id/reprint', requireAdmin, (req, res) => {
 });
 
 app.get('/api/admin/config', requireAdmin, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.json({
     success: true,
     config: store.config,
+    fontVisibility: fontVisibility(),
     printers: PRINTERS.map((printer) => ({
       id: printer.id,
       name: printer.name,
@@ -714,7 +746,7 @@ app.put('/api/admin/config', requireAdmin, (req, res) => {
     ticketMessage: safeText(input.ticketMessage ?? store.config.ticketMessage, 60)
   };
   saveStore();
-  res.json({ success: true, config: store.config });
+  res.json({ success: true, config: store.config, fontVisibility: fontVisibility() });
 });
 
 app.post('/api/admin/fonts', requireAdmin, (req, res) => {
@@ -729,7 +761,13 @@ app.post('/api/admin/fonts', requireAdmin, (req, res) => {
   }
   const id = 'font-' + crypto.randomBytes(6).toString('hex');
   const language = ['zh', 'en'].includes(req.body?.language) ? req.body.language : '';
-  store.config.fonts.push({ id, name, family: 'Peyson_' + id.replace(/-/g, '_'), data, mime, language, enabled: req.body?.enabled === true });
+  const scopes = req.body?.scopes;
+  if (scopes !== undefined && (!Array.isArray(scopes) || !scopes.every(key => FONT_SCOPES.includes(key)))) {
+    return res.status(400).json({ success: false, error: '請選擇有效的字體流程' });
+  }
+  const assignment = scopes === undefined ? { enabled: req.body?.enabled === true }
+    : { enabled: scopes.length > 0, scopes: [...new Set(scopes)] };
+  store.config.fonts.push({ id, name, family: 'Peyson_' + id.replace(/-/g, '_'), data, mime, language, ...assignment });
   saveStore();
   res.json({ success: true, font: store.config.fonts.at(-1) });
 });
@@ -740,9 +778,21 @@ app.patch('/api/admin/fonts/:id', requireAdmin, (req, res) => {
   if (typeof req.body?.enabled !== 'boolean') {
     return res.status(400).json({ success: false, error: '請指定是否在前台使用' });
   }
-  font.enabled = req.body.enabled;
+  const { scope, enabled } = req.body;
+  if (scope !== undefined) {
+    if (!FONT_SCOPES.includes(scope)) return res.status(400).json({ success: false, error: '字體流程不正確' });
+    const next = new Set(fontScopes(font));
+    if (enabled) next.add(scope);
+    else next.delete(scope);
+    font.scopes = [...next];
+    font.enabled = font.scopes.length > 0;
+  } else {
+    // Older admin clients and imports use a single on/off control.
+    font.enabled = enabled;
+    if (enabled && font.scopes?.length === 0) font.scopes = [font.language || 'standard'];
+  }
   saveStore();
-  res.json({ success: true, id: font.id, enabled: font.enabled });
+  res.json({ success: true, id: font.id, enabled: font.enabled, fontVisibility: fontVisibility() });
 });
 
 app.delete('/api/admin/fonts/:id', requireAdmin, (req, res) => {

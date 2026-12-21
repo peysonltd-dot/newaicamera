@@ -85,7 +85,27 @@ test('font visibility preserves the catalog, jobs, settings and backup state', a
   assert.equal(plateBackup.jobs[0].language, 'zh');
   await api('/api/admin/restore-backup', 'POST', { confirmation: '還原活動資料', backup: plateBackup });
   assert.deepEqual(await backup(), plateBackup);
+  const assign = (id, scope, enabled) => api('/api/admin/fonts/' + id, 'PATCH', { scope, enabled });
+  await api('/api/admin/fonts/system-sans', 'PATCH', { scope: 'unknown', enabled: true }, 400);
+  await assign('system-sans', 'zh', true);
+  const dual = await assign('system-sans', 'en', true);
+  assert.deepEqual(dual.fontVisibility.assignments['system-sans'], ['zh', 'en', 'standard']);
+  for (const lang of ['zh','en']) {
+    const visible = (await publicFonts()).filter(f => f.language === lang).map(f => f.id);
+    assert.deepEqual(dual.fontVisibility.groups[lang], visible);
+    assert.ok(visible.includes('system-sans'));
+  }
+  await assign('system-sans', 'zh', false);
+  await api('/api/jobs', 'POST', { ...plate, requestId: crypto.randomUUID(), fontId: 'system-sans' }, 409);
+  const multi = await backup();
+  assert.deepEqual(multi.jobs, plateBackup.jobs);
+  await api('/api/admin/restore-backup', 'POST', { confirmation: '還原活動資料', backup: multi });
+  assert.deepEqual((await publicFonts()).filter(f => f.id === 'system-sans').map(f => f.language), ['en']);
+  await assign('plate-peak', 'standard', true);
   await api('/api/admin/config', 'PUT', { nameplateMode: false, autoPrint: false });
+  assert.ok((await publicFonts()).some(f => f.id === 'plate-peak'));
+  await assign('plate-peak', 'standard', false);
+  assert.ok((await publicFonts()).some(f => f.id === 'system-sans'));
   assert.equal((await publicFonts()).length, 10);
   await api('/api/jobs', 'POST', plate, 409);
   // The remainder exercises a store from before the nameplate flow.
@@ -110,6 +130,8 @@ test('font visibility preserves the catalog, jobs, settings and backup state', a
     assert.equal(current.counter, 1);
   }
   const before = await backup();
+  await api('/api/admin/restore-backup', 'POST', { confirmation: '還原活動資料', backup: initial, onlyIfEmpty: true }, 409);
+  assert.deepEqual(await backup(), before);
   await toggle('system-serif', false);
   assert.equal((await publicFonts()).length, 9);
   const after = await backup();

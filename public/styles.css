@@ -136,6 +136,7 @@ input:focus, select:focus { border-color: #777; box-shadow: 0 0 0 3px rgba(30,30
 .toast { position: fixed; z-index: 200; left: 50%; bottom: 28px; transform: translateX(-50%); background: #151515; color: #fff; border-radius: 12px; padding: 12px 18px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
 
 /* Admin */
+.admin-body .toast { width: max-content; max-width: 90vw; pointer-events: none; overflow-wrap: anywhere; }
 .admin-body { min-height: 100vh; background: #f3f3f1; }
 .admin-shell { min-height: 100vh; display: grid; grid-template-columns: 240px 1fr; }
 .admin-sidebar { position: sticky; top: 0; height: 100vh; background: #151515; color: #fff; padding: 28px 20px; display: flex; flex-direction: column; }
@@ -187,16 +188,73 @@ input:focus, select:focus { border-color: #777; box-shadow: 0 0 0 3px rgba(30,30
 .setting-actions { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
 #printerStatusText { color: var(--muted); font-size: 12px; }
 .form-wide-actions { grid-column: 1 / -1; text-align: right; }
-.font-admin-layout { display: grid; grid-template-columns: 350px 1fr; gap: 20px; }
-.admin-font-list { display: grid; gap: 10px; }
-.admin-font-item { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.admin-font-preview { font-size: 22px; }
-.admin-font-item { flex-wrap: wrap; }
-.admin-font-preview { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.font-admin-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.font-enabled-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; font-size: 14px; }
-.font-enabled-toggle input { width: 20px; height: 20px; accent-color: #171717; cursor: pointer; }
-.font-library-help { color: var(--muted); font-size: 14px; line-height: 1.6; }
+#fontsTab { max-width: 1120px; margin: auto; }
+#fontsTab .admin-title-row { gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+#fontsTab .admin-title-row h1 { font-size: 29px; margin: 0 0 5px; }
+#fontMode { color: #60635e; font-size: 14px; }
+.font-tools, .font-section-title, .font-admin-actions { display: flex; align-items: center; gap: 10px; }
+.font-tools > * { text-decoration: none; font-size: 15px; font-weight: 650; padding: 11px 15px; border-radius: 10px; min-width: 0; }
+.font-section-title { justify-content: space-between; flex-wrap: wrap; }
+#fontsTab h2, #fontsTab h3 { font-size: 18px; margin: 0; }
+.font-summary { background: #f1faf5; border: 1px solid #b9d6c7; border-radius: 16px; padding: 17px 22px; color: #15382d; }
+#fontSync { color: #216647; font-size: 14px; }
+#fontSync::before { content: '●'; font-size: 10px; margin-inline-end: 6px; }
+.font-summary-line { display: flex; align-items: baseline; gap: 12px; margin-top: 12px; }
+.font-summary-line strong { flex: none; min-width: 74px; font-size: 14px; font-weight: 650; }
+.font-names { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.font-names span { border: 1px solid #cde3d8; background: white; font-weight: 600; border-radius: 8px; padding: 5px 10px; overflow-wrap: anywhere; font-size: 15px; }
+#fontsTab .font-warning, #fontUploadError { color: #a3382c; font-size: 14px; }
+.font-library-help { color: #65655f; font-size: 14px; line-height: 1.6; margin: 10px 0 16px; }
+.font-browser { background: #fff; border: 1px solid #dfded7; border-radius: 15px; }
+.font-browser .font-section-title { padding: 14px 18px; }
+#fontSearch { background-color: #fafaf9; font-size: 14px; }
+.font-table-head, .admin-font-item { display: grid; grid-template-columns: minmax(0,1fr) repeat(3,minmax(105px,16%)); align-items: stretch; }
+.font-table-head { background: #f4f4f1; color: #5c615f; font-size: 14px; font-weight: 700; border-bottom: 1px solid #e3e3dd; border-top: 1px solid #e3e3dd; position: sticky; top: 0; z-index: 1; }
+.admin-main:has(#fontsTab:not(.hidden)) { overflow: clip; min-width: 0; }
+.font-table-head > span { text-align: center; align-content: center; padding: 10px 4px; }
+.font-table-head > span:first-child { text-align: left; padding-left: 18px; }
+.font-table-head small { display: block; font-weight: 500; font-size: 12px; margin-top: 3px; }
+.admin-font-item { min-height: 54px; border-bottom: 1px solid #eeeee9; }
+.admin-font-item:last-child { border-bottom: 0; }
+.font-identity { min-width: 0; overflow-wrap: anywhere; font-size: 16px; padding: 11px 18px; align-content: center; }
+.font-identity small { display: block; color: #777770; font-size: 12px; margin-top: 3px; }
+.font-cell { padding: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; color: #636761; }
+.font-cell span { display: none; }
+.font-cell.current { background: #f6fbf8; color: #115a40; }
+.font-table-head .current { background: #e0f1e8; color: #14593f; }
+.font-cell:hover { background-color: #eeefea; }
+.font-cell.current:hover { background-color: #e5f5ec; }
+.font-cell input { accent-color: #737978; width: 22px; height: 22px; margin: 0; cursor: pointer; }
+.font-cell.current input { accent-color: #12724f; }
+.font-cell input:disabled { cursor: wait; }
+.font-no-match { text-align: center; padding: 18px; color: #64645f; }
+#manageFontRemoval { margin-top: 10px; border: 0; background: transparent; color: #696962; padding: 10px 0; font-size: 14px; }
+#manageFontRemoval[aria-pressed=true] { color: var(--danger); font-weight: 700; }
+.removing .font-table-head, .removing .admin-font-item { grid-template-columns: minmax(0,1fr) 122px; }
+.removing .mini-button { align-self: center; margin-inline: 14px; }
+#fontUploadDialog { padding: 0; border: none; width: min(440px,94vw); border-radius: 18px; max-height: 90dvh; }
+#fontUploadDialog::backdrop { background: #16191970; }
+#fontUploadForm .primary-button { width: 100%; }
+#fontDestinations { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+#fontDestinations .check-row { font-size: 15px; margin: 6px 0; min-height: 32px; cursor: pointer; }
+#fontDestinations input { width: 20px; height: 20px; accent-color: #12724f; }
+@media (max-width: 600px) {
+  .font-summary { padding-inline: 14px; }
+  #fontSearch { width: 100%; max-width: none; font-size: 16px; }
+  .font-table-head { display: none; }
+  .admin-font-item { grid-template-columns: repeat(3, minmax(0,1fr)); padding: 10px; gap: 5px; border-top: 1px solid #e8e8e3; }
+  .font-identity { grid-column: 1/-1; padding: 2px 4px 5px; }
+  .font-cell { font-size: 13px; flex-direction: column; background: #f5f5f3; border-radius: 8px; }
+  .font-cell.current { background: #e8f5ed; }
+  .font-cell span { display: inline; }
+  .removing .font-identity { grid-column: auto; }
+  .font-summary-line { gap: 5px; }
+  .font-names span { font-size: 14px; }
+  .font-identity { font-size: 16px; }
+  .font-tools { width: 100%; }
+  .font-tools > * { font-size: 14px; flex: 1; min-width: 0; width: auto; text-align: center; white-space: nowrap; }
+  #fontsTab .admin-title-row h1 { font-size: 25px; }
+}
 .login-card { width: min(410px, calc(100% - 32px)); background: #fff; border-radius: 22px; box-shadow: var(--shadow); padding: 34px; }
 .login-card h1 { margin: 8px 0; }
 .login-card p { color: var(--muted); }
@@ -211,7 +269,7 @@ input:focus, select:focus { border-color: #777; box-shadow: 0 0 0 3px rgba(30,30
   .admin-sidebar nav { display: flex; }
   .nav-button { white-space: nowrap; }
   .summary-grid { grid-template-columns: repeat(2, 1fr); }
-  .settings-grid, .font-admin-layout { grid-template-columns: 1fr; }
+  .settings-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
   .front-body { padding-left: 12px; padding-right: 12px; }

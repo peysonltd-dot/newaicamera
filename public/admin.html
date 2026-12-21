@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#111">
   <title>PEYSON 雷雕後台</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=font-list">
 </head>
 <body class="admin-body">
   <div id="loginOverlay" class="login-overlay">
@@ -135,36 +135,55 @@
       <section id="fontsTab" class="admin-tab hidden">
         <header class="admin-title-row">
           <div>
-            <div class="step-kicker">FONT LIBRARY</div>
             <h1>字體管理</h1>
+            <span id="fontMode"></span>
+          </div>
+          <div class="font-tools">
+            <a class="secondary-button" href="/" target="_blank" rel="noopener">查看前台 ↗</a>
+            <button id="openFontUpload" class="primary-button" type="button">＋ 上傳字體</button>
           </div>
         </header>
-        <div class="font-admin-layout">
+        <section class="font-summary" aria-live="polite" aria-atomic="true">
+          <div class="font-section-title">
+            <h2 id="visibleFontTitle">前台顯示</h2>
+            <span id="fontSync">正在讀取…</span>
+          </div>
+          <div id="visibleFonts"></div>
+        </section>
+        <p class="font-library-help">每款字體可勾選多個流程，勾選後自動儲存。已開啟的前台請重新整理。</p>
+        <div class="font-browser">
+          <div class="font-section-title">
+            <h2 id="libraryCount">全部字體</h2>
+            <input type="search" id="fontSearch" class="compact-input" aria-label="搜尋字體" placeholder="搜尋字體名稱">
+          </div>
+          <div class="font-table-head" id="fontColumns"></div>
+        <div id="adminFontList"></div>
+        </div>
+        <button id="manageFontRemoval" type="button" aria-pressed="false">管理刪除</button>
+        <dialog id="fontUploadDialog" aria-labelledby="fontUploadTitle">
           <form id="fontUploadForm" class="setting-card">
-            <h3>上傳活動字體</h3>
+            <div class="font-section-title">
+              <h3 id="fontUploadTitle">上傳字體</h3>
+              <button class="secondary-button" type="button" id="closeFontUpload">關閉</button>
+            </div>
             <label>前台顯示名稱<input id="fontNameInput" required placeholder="例如：手寫風"></label>
-            <label>適用流程
-              <select id="fontLanguage">
-                <option value="">一般手寫／打字</option>
-                <option value="zh">名牌・中文</option>
-                <option value="en">名牌・英文</option>
-              </select>
-            </label>
             <label>字體檔案<input id="fontFileInput" type="file" accept=".ttf,.otf,.woff,.woff2,font/*" required></label>
             <p>支援 TTF、OTF、WOFF、WOFF2，請確認具有活動及商用授權。</p>
-            <label class="check-row"><input id="fontEnabledInput" type="checkbox">上傳後開放前台使用</label>
+            <fieldset id="fontDestinations">
+              <legend>顯示在哪些流程？（可複選）</legend>
+              <label class="check-row"><input type="checkbox" name="scope" value="zh">名牌中文</label>
+              <label class="check-row"><input type="checkbox" name="scope" value="en">名牌英文</label>
+              <label class="check-row"><input type="checkbox" name="scope" value="standard">一般打字</label>
+            </fieldset>
+            <p id="fontUploadInfo"></p>
+            <p id="fontUploadError" role="alert"></p>
             <button class="primary-button" type="submit">上傳字體</button>
           </form>
-          <div>
-            <h3>字體庫</h3>
-            <p class="font-library-help">勾選即儲存，僅套用於對應流程。取消勾選會隱藏字體並保留既有訂單。前台重新整理後更新清單。</p>
-            <div id="adminFontList" class="admin-font-list"></div>
-          </div>
-        </div>
+        </dialog>
       </section>
     </main>
   </div>
   <div id="adminToast" class="toast hidden"></div>
-  <script src="/admin.js"></script>
+  <script src="/admin.js?v=font-list"></script>
 </body>
 </html>

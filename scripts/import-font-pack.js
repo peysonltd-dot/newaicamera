@@ -47,7 +47,7 @@ async function importFontPack({ baseUrl, manifestPath, password, apply = false, 
   const backup = await api('/api/admin/backup');
   const backupPath = path.join(backupDirectory, `before-font-import-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.json`);
   fs.writeFileSync(backupPath, JSON.stringify(backup), { mode: 0o600, flag: 'wx' });
-  const catalog = initial.fonts.filter(font => !font.language);
+  const catalog = [...initial.fonts];
   const selected = [];
   // Upload disabled first. No previous choices are hidden if a file fails to upload.
   for (const entry of entries) {
@@ -58,17 +58,20 @@ async function importFontPack({ baseUrl, manifestPath, password, apply = false, 
     }
     selected.push(font.id);
   }
-  for (const id of selected) await api('/api/admin/fonts/' + encodeURIComponent(id), 'PATCH', { enabled: true });
+  for (const id of selected) await api('/api/admin/fonts/' + encodeURIComponent(id), 'PATCH', { enabled: true, scope: 'standard' });
   for (const font of catalog) {
-    if (!selected.includes(font.id) && font.enabled !== false) {
-      await api('/api/admin/fonts/' + encodeURIComponent(font.id), 'PATCH', { enabled: false });
+    if (!selected.includes(font.id) && font.enabled !== false && (font.scopes ? font.scopes.includes('standard') : !font.language)) {
+      await api('/api/admin/fonts/' + encodeURIComponent(font.id), 'PATCH', { enabled: false, scope: 'standard' });
     }
   }
   const final = (await api('/api/admin/config')).config;
   for (const old of initial.fonts) {
     const kept = final.fonts.find((font) => font.id === old.id);
     assert.ok(kept, 'An existing font is missing.');
-    assert.deepEqual({ ...kept, enabled: false }, { ...old, enabled: false });
+    const withoutStandard = font => font.enabled === false ? [] :
+      (font.scopes || [font.language || 'standard']).filter(key => key !== 'standard').sort();
+    assert.deepEqual(withoutStandard(kept), withoutStandard(old));
+    assert.deepEqual({ ...kept, enabled: false, scopes: [] }, { ...old, enabled: false, scopes: [] });
   }
   const visible = (await api('/api/config')).config.fonts;
   assert.deepEqual(visible.map((font) => font.id).sort(), [...selected].sort());

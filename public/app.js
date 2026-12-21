@@ -367,6 +367,10 @@
 
     try {
       if (text) await ensureFontLoaded(currentFont());
+      const glyphs = state.config.previewGlyphs?.[state.fontId];
+      if (text && glyphs && [...text].some(ch => !glyphs.includes(ch))) {
+        return showToast('這款字體不支援部分文字，請改選其他字體');
+      }
       const body = {
         mode,
         productColor: '',
@@ -435,7 +439,7 @@
       sample.width = Math.round(sample.clientWidth * ratio);
       sample.height = Math.round(sample.clientHeight * ratio);
       const ctx = sample.getContext('2d');
-      ctx.font = '100px ' + card.family;
+      ctx.font = (font.weight || 400) + ' 100px ' + card.family;
       const m = ctx.measureText(text);
       const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
       const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
@@ -454,13 +458,17 @@
       const example = language === 'zh' ? '王小明' : 'Isabella';
       $('#platePreviewLabel').textContent = !cards.length ? '' : name ? '姓名預覽' : '範例預覽';
       choices.classList.toggle('long-name', [...name].length > 8);
-      for (const card of cards) drawSample(card, name || example);
+      for (const card of cards) {
+        const glyphs = state.config.previewGlyphs?.[card.font.id];
+        const sample = glyphs && !glyphs.includes(example[0]) ? 'Isabella' : example;
+        drawSample(card, name || sample);
+      }
     }
 
     async function loadSample(card) {
       try {
         const face = await ensureFontLoaded(card.font);
-        card.family = face.family;
+        card.family = face?.family || card.font.family;
         card.message = '';
       } catch {
         if (card.font.localName) {

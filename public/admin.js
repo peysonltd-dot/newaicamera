@@ -8,7 +8,11 @@
     tab: 'jobs',
     poller: null,
     fontFaces: new Map(),
-    savingFonts: new Set()
+    visibility: null,
+    visibilityError: false,
+    pendingFonts: new Map(),
+    fontQueue: Promise.resolve(),
+    removingFonts: false
   };
   const $ = (selector) => document.querySelector(selector);
 
@@ -216,11 +220,13 @@
   async function platePng(job) {
     const font = state.config?.fonts.find(f => f.id === job.fontId);
     if (!font) throw new Error('找不到訂單字體，請複製姓名並依訂單指定字體製作');
-    const family = 'plate_' + font.id.replace(/[^a-zA-Z0-9]/g, '_');
-    if (!state.fontFaces.has(family)) {
+    const sourceUrl = font.data || font.url || (font.asset && '/plate-fonts/' + font.asset);
+    const hasFile = Boolean(sourceUrl || font.localName);
+    const family = hasFile ? 'plate_' + font.id.replace(/[^a-zA-Z0-9]/g, '_') : font.family;
+    if (hasFile && !state.fontFaces.has(family)) {
       const source = font.localName
         ? 'local("Microsoft JhengHei"), local("微軟正黑體"), local("MicrosoftJhengHeiRegular")'
-        : 'url("' + (font.data || '/plate-fonts/' + font.asset) + '")';
+        : 'url("' + sourceUrl + '")';
       const face = new FontFace(family, source);
       state.fontFaces.set(family, face.load().then(loaded => document.fonts.add(loaded)));
     }
@@ -233,7 +239,7 @@
     canvas.width = job.outputWidth;
     canvas.height = Math.round(job.outputWidth / job.canvasRatio);
     const ctx = canvas.getContext('2d');
-    ctx.font = '100px ' + family;
+    ctx.font = (font.weight || 400) + ' 100px ' + family;
     const bounds = ctx.measureText(job.text);
     const width = bounds.actualBoundingBoxLeft + bounds.actualBoundingBoxRight;
     const height = bounds.actualBoundingBoxAscent + bounds.actualBoundingBoxDescent;
@@ -272,23 +278,6 @@
     } catch (error) { toast(error.message); }
   }
 
-  async function registerFonts(fonts) {
-    for (const font of fonts) {
-      const source = font.data || font.url;
-      if (!source || state.fontFaces.has(font.id)) continue;
-      try {
-        const face = new FontFace(font.family, 'url("' + source + '")');
-        const loading = face.load();
-        state.fontFaces.set(font.id, loading);
-        await loading;
-        document.fonts.add(face);
-      } catch (error) {
-        state.fontFaces.delete(font.id);
-        console.warn(error);
-      }
-    }
-  }
-
   function showEditorSettings() {
     const plate = $('#settingsForm').editor.value === 'plate';
     $('#standardSettings').classList.toggle('hidden', plate);
@@ -314,79 +303,158 @@
     $('#counterInput').value = state.counter;
   }
 
-  function renderAdminFonts() {
-    const wrap = $('#adminFontList');
-    wrap.innerHTML = '';
-    state.config.fonts.forEach((font) => {
-      const row = document.createElement('div');
-      row.className = 'admin-font-item';
-      const preview = document.createElement('div');
-      preview.className = 'admin-font-preview';
-      if (font.language) {
-        preview.textContent = (font.language === 'zh' ? '名牌・中文｜' : '名牌・英文｜') + font.name;
-        if (font.productionName) preview.textContent += '（製作：' + font.productionName + '）';
-        if (font.localName) preview.textContent += '（製作電腦需安裝）';
-      } else {
-        preview.style.fontFamily = font.family;
-        preview.textContent = '一般｜' + font.name + ' Aa';
-      }
-      row.appendChild(preview);
-      const actions = document.createElement('div');
-      actions.className = 'font-admin-actions';
-      const label = document.createElement('label');
-      label.className = 'font-enabled-toggle';
-      const checkbox = document.createElement('input');
+  const fontGroups = { zh: '名牌中文', en: '名牌英文', standard: '一般打字' };
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function renderSummaryFonts() {
+    const { active, groups, nameplateMode } = state.visibility;
+    const total = new Set(Object.values(groups).flat()).size;
+    $('#fontMode').textContent = '目前流程：' + (nameplateMode ? '名牌雷雕' : active.length ? '一般手寫／打字' : '僅手寫');
+    $('#visibleFontTitle').textContent = '前台顯示 ' + total + ' 款字體';
+    const summary = $('#visibleFonts');
+    summary.replaceChildren();
+    if (!active.length) summary.append(element('p', 'font-warning', '目前僅開放手寫，開啟輸入文字後才會顯示字體。'));
+    for (const scope of active) {
+      const fonts = state.config.fonts.filter(f => groups[scope].includes(f.id));
+      const line = element('div', 'font-summary-line');
+      line.append(element('strong', '', fontGroups[scope].replace('名牌', '') + ' ' + fonts.length + ' 款'));
+      const names = element('div', 'font-names');
+      for (const font of fonts) names.append(element('span', '', font.name));
+      if (!fonts.length) names.append(element('b', 'font-warning', '沒有可選字體，請勾選至少一款'));
+      line.append(names);
+      summary.append(line);
+    }
+    $('#fontSync').textContent = state.pendingFonts.size ? '儲存中…' : state.visibilityError ? '未能確認，請重新整理' : '已儲存';
+    $('#fontSync').classList.toggle('font-warning', state.visibilityError);
+    $('#openFontUpload').disabled = state.pendingFonts.size > 0;
+    $('#manageFontRemoval').disabled = state.pendingFonts.size > 0;
+  }
+
+  function fontRow(font) {
+    const row = element('div', 'admin-font-item');
+    const name = element('div', 'font-identity');
+    name.append(element('strong', '', font.name));
+    if (font.productionName) name.append(element('small', '', '製作：' + font.productionName));
+    if (font.localName) name.append(element('small', '', '製作電腦需安裝'));
+    row.append(name);
+    if (state.removingFonts) {
+      row.append(button('永久刪除', 'mini-button danger-text', () => deleteFont(font)));
+      return row;
+    }
+    for (const [scope, title] of Object.entries(fontGroups)) {
+      const current = state.visibility.active.includes(scope);
+      const label = element('label', 'font-cell' + (current ? ' current' : ''));
+      const checkbox = element('input');
       checkbox.type = 'checkbox';
-      checkbox.checked = font.enabled !== false;
-      checkbox.disabled = state.savingFonts.has(font.id);
-      checkbox.setAttribute('aria-label', font.name + '：前台使用');
-      checkbox.addEventListener('change', () => toggleFont(font, checkbox.checked));
-      label.append(checkbox, document.createTextNode('前台使用'));
-      const remove = button('刪除', 'mini-button danger-text', () => deleteFont(font.id));
-      remove.disabled = state.savingFonts.has(font.id);
-      actions.append(label, remove);
-      row.appendChild(actions);
-      wrap.appendChild(row);
+      checkbox.setAttribute('aria-label', font.name + '：' + title);
+      const key = font.id + ':' + scope;
+      checkbox.checked = state.pendingFonts.get(key) ?? state.visibility.assignments[font.id]?.includes(scope);
+      checkbox.disabled = state.pendingFonts.has(key);
+      checkbox.addEventListener('change', () => toggleFont(font, scope, checkbox));
+      label.append(checkbox, element('span', '', title));
+      row.append(label);
+    }
+    return row;
+  }
+
+  function renderFontRows() {
+    if (!state.visibility) return;
+    const search = $('#fontSearch').value.trim().toLowerCase();
+    const fonts = state.config.fonts.filter(f => !search ||
+      [f.name, f.productionName, f.localName].some(value => value?.toLowerCase().includes(search)));
+    const main = $('#adminFontList');
+    $('#libraryCount').textContent = (search ? '搜尋結果' : '全部字體') + '（' + fonts.length + '）';
+    main.replaceChildren(...fonts.map(fontRow));
+    if (!fonts.length) main.append(element('p', 'font-no-match', search ? '找不到符合的字體' : '尚未上傳字體'));
+  }
+
+  function renderAdminFonts() {
+    if (!state.config || !state.visibility) return;
+    renderSummaryFonts();
+    $('#manageFontRemoval').textContent = state.removingFonts ? '結束刪除模式' : '管理刪除';
+    $('#manageFontRemoval').setAttribute('aria-pressed', String(state.removingFonts));
+    $('.font-browser').classList.toggle('removing', state.removingFonts);
+    const columns = $('#fontColumns');
+    columns.replaceChildren(element('span', '', '字體名稱'));
+    if (state.removingFonts) {
+      columns.append(element('span', '', '刪除模式'));
+    } else {
+      for (const [key, title] of Object.entries(fontGroups)) {
+        const current = state.visibility.active.includes(key);
+        const column = element('span', current ? 'current' : '', title);
+        column.append(element('small', '', current ? '本場' : '其他流程'));
+        columns.append(column);
+      }
+    }
+    renderFontRows();
+  }
+
+  // Serialize rapid changes while letting staff check other cells without waiting.
+  function toggleFont(font, scope, checkbox) {
+    const key = font.id + ':' + scope;
+    const enabled = checkbox.checked;
+    state.pendingFonts.set(key, enabled);
+    checkbox.disabled = true;
+    renderSummaryFonts();
+    state.fontQueue = state.fontQueue.then(async () => {
+      try {
+        const result = await api('/api/admin/fonts/' + encodeURIComponent(font.id), {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ scope, enabled })
+        });
+        state.visibility = result.fontVisibility;
+        font.enabled = result.enabled;
+        state.visibilityError = false;
+        const target = fontGroups[scope];
+        if (result.fontVisibility.active.includes(scope)) {
+          toast(target + (enabled ? '已加入「' : '已隱藏「') + font.name + '」');
+        } else toast('已儲存至「' + target + '」，不影響本場前台');
+      } catch (error) {
+        state.visibilityError = true;
+        toast('無法確認「' + font.name + '」的設定，請重新整理');
+      } finally {
+        state.pendingFonts.delete(key);
+        if (!state.pendingFonts.size) {
+          const focus = document.activeElement?.getAttribute('aria-label');
+          renderAdminFonts();
+          const next = [...document.querySelectorAll('.font-cell input')].find(el => el.getAttribute('aria-label') === focus);
+          next?.focus({ preventScroll: true });
+        } else renderSummaryFonts();
+      }
     });
   }
 
-  async function toggleFont(font, enabled) {
-    if (state.savingFonts.has(font.id)) return;
-    state.savingFonts.add(font.id);
-    renderAdminFonts();
-    try {
-      const result = await api('/api/admin/fonts/' + encodeURIComponent(font.id), {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ enabled })
-      });
-      const current = state.config.fonts.find((item) => item.id === font.id);
-      if (current) current.enabled = result.enabled;
-      toast(result.enabled ? '已開放前台使用' : '已從前台隱藏，字體仍保留在後台');
-    } catch (error) { toast(error.message); }
-    finally {
-      state.savingFonts.delete(font.id);
-      renderAdminFonts();
-    }
-  }
-
-  async function loadConfig() {
+  async function loadConfig(fontsOnly = false) {
+    if (state.pendingFonts.size) await state.fontQueue;
     try {
       const result = await api('/api/admin/config');
       state.config = result.config;
+      state.visibility = result.fontVisibility;
+      state.visibilityError = false;
       const activePrinter = state.config.selectedPrinter || '01';
       $('#printerStatusText').textContent = result.printerConfigured
         ? '出票機 ' + activePrinter + ' 已完成設定'
         : '出票機 ' + activePrinter + ' 尚未設定';
-      fillSettings();
+      if (!fontsOnly) fillSettings();
       renderAdminFonts();
-      if (!state.config.nameplateMode) registerFonts(state.config.fonts.filter(f => !f.language)).then(renderAdminFonts);
-    } catch (error) { toast(error.message); }
+    } catch (error) {
+      state.visibilityError = true;
+      $('#fontSync').textContent = '讀取失敗，請重新整理';
+      toast(error.message);
+    }
   }
 
   async function saveSettings(event) {
     event.preventDefault();
     const form = event.currentTarget;
+    if (state.pendingFonts.size) await state.fontQueue;
     const modes = [];
     if (form.modeHandwriting.checked) modes.push('handwriting');
     if (form.modeTyping.checked) modes.push('typing');
@@ -412,7 +480,10 @@
         })
       });
       state.config = result.config;
+      state.visibility = result.fontVisibility;
+      state.visibilityError = false;
       fillSettings();
+      renderAdminFonts();
       toast('場次設定已儲存');
     } catch (error) { toast(error.message); }
   }
@@ -461,30 +532,58 @@
     });
   }
 
+  function uploadScopes() {
+    return [...document.querySelectorAll('#fontDestinations input:checked')].map(input => input.value);
+  }
+
+  function describeUpload() {
+    const scopes = uploadScopes();
+    const current = scopes.filter(key => state.visibility.active.includes(key));
+    $('#fontUploadInfo').textContent = current.length ? '本場顯示：' + current.map(key => fontGroups[key]).join('、')
+      : scopes.length ? '已選擇其他流程，本場不會顯示。' : '不勾選會先存入字體庫，之後可隨時開啟。';
+  }
+
+  function openUpload() {
+    if (!state.visibility) return toast('請先重新整理字體清單');
+    $('#fontUploadError').textContent = '';
+    describeUpload();
+    $('#fontUploadDialog').showModal();
+  }
+
   async function uploadFont(event) {
     event.preventDefault();
     const form = event.currentTarget;
     const file = $('#fontFileInput').files[0];
     const name = $('#fontNameInput').value.trim();
     if (!file || !name) return;
+    const submit = form.querySelector('[type=submit]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    $('#fontUploadError').textContent = '';
     try {
       const data = await fileToDataUrl(file);
-      await api('/api/admin/fonts', {
+      const result = await api('/api/admin/fonts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, data, mime: file.type, language: $('#fontLanguage').value, enabled: $('#fontEnabledInput').checked })
+        body: JSON.stringify({ name, data, mime: file.type, scopes: uploadScopes() })
       });
       form.reset();
-      await loadConfig();
-      toast('字體已上傳');
-    } catch (error) { toast(error.message); }
+      $('#fontUploadDialog').close();
+      await loadConfig(true);
+      $('#fontSearch').value = '';
+      state.removingFonts = false;
+      renderAdminFonts();
+      if (!state.visibilityError) toast(Object.values(state.visibility.groups).flat().includes(result.font.id) ? '已上傳，前台顯示中' : '已存入字體庫，本場未顯示');
+    } catch (error) { $('#fontUploadError').textContent = error.message; }
+    finally { submit.disabled = false; }
   }
 
-  async function deleteFont(id) {
-    if (!confirm('確定永久刪除這個字體？若只想從前台隱藏，請取消勾選「前台使用」。')) return;
+  async function deleteFont(font) {
+    if (!confirm('永久刪除「' + font.name + '」？這可能影響舊單下載。只想隱藏請用顯示開關。')) return;
     try {
-      await api('/api/admin/fonts/' + id, { method: 'DELETE' });
-      await loadConfig();
+      await api('/api/admin/fonts/' + encodeURIComponent(font.id), { method: 'DELETE' });
+      state.removingFonts = false;
+      await loadConfig(true);
       toast('字體已刪除');
     } catch (error) { toast(error.message); }
   }
@@ -505,6 +604,11 @@
     document.querySelectorAll('.nav-button').forEach((button) => button.classList.toggle('active', button.dataset.tab === tab));
     document.querySelectorAll('.admin-tab').forEach((section) => section.classList.add('hidden'));
     $('#' + tab + 'Tab').classList.remove('hidden');
+    if (tab === 'fonts') {
+      state.removingFonts = false;
+      renderAdminFonts();
+      window.scrollTo(0, 0);
+    }
   }
 
   function startPolling() {
@@ -542,6 +646,16 @@
   $('#resetCounterButton').addEventListener('click', resetCounter);
   $('#resetEventButton').addEventListener('click', resetEvent);
   $('#fontUploadForm').addEventListener('submit', uploadFont);
+  $('#openFontUpload').addEventListener('click', openUpload);
+  $('#closeFontUpload').addEventListener('click', () => $('#fontUploadDialog').close());
+  $('#fontDestinations').addEventListener('change', describeUpload);
+  $('#fontSearch').addEventListener('input', renderFontRows);
+  $('#manageFontRemoval').addEventListener('click', () => {
+    if (state.pendingFonts.size) return;
+    state.removingFonts = !state.removingFonts;
+    renderAdminFonts();
+    $('#adminFontList').scrollIntoView({ block: 'nearest' });
+  });
   $('#printerStatusButton').addEventListener('click', printerStatus);
 
   if (state.password) {
