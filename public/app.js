@@ -465,7 +465,7 @@
       } catch {
         if (card.font.localName) {
           card.family = '"PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif';
-          card.message = '近似預覽';
+          card.message = '';
         } else {
           card.message = '預覽載入失敗，點按重試';
         }
