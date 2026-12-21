@@ -67,11 +67,16 @@ test('font visibility preserves the catalog, jobs, settings and backup state', a
   await api('/api/jobs', 'POST', { ...plate, text: '王𠀀' }, 400);
   await api('/api/jobs', 'POST', { ...plate, hasHandwriting: true }, 400);
   await api('/api/jobs', 'POST', { ...plate, text: '   ' }, 400);
-  await api('/api/jobs', 'POST', { ...plate, text: 'A'.repeat(21) }, 400);
+  assert.equal(initial.config.maxChars, 10);
+  await api('/api/jobs', 'POST', { ...plate, text: '王'.repeat(11) }, 400);
+  const ten = { ...plate, text: '王'.repeat(10) };
+  await api('/api/admin/config', 'PUT', { maxChars: 9, autoPrint: false });
+  await api('/api/jobs', 'POST', ten, 400);
+  await api('/api/admin/config', 'PUT', { maxChars: 10, autoPrint: false });
   await toggle(plate.fontId, false);
   await api('/api/jobs', 'POST', plate, 409);
   await toggle(plate.fontId, true);
-  const receipts = await Promise.all([1,2].map(() => api('/api/jobs', 'POST', plate)));
+  const receipts = await Promise.all([1,2].map(() => api('/api/jobs', 'POST', ten)));
   assert.equal(receipts[0].job.id, '001');
   assert.deepEqual(receipts[1], receipts[0]);
   const plateBackup = await backup();

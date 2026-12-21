@@ -535,7 +535,19 @@
     languages.forEach(button => button.addEventListener('click', () => {
       if (language !== button.dataset.language) chooseLanguage(button.dataset.language);
     }));
-    input.addEventListener('input', update);
+    // Count Unicode code points like the server, after the IME commits the text.
+    function limitEntry(event) {
+      if (event.isComposing) return;
+      const chars = [...input.value.normalize('NFC')];
+      const max = state.config.maxChars;
+      if (chars.length > max) {
+        input.value = chars.slice(0, max).join('');
+        showToast('最多 ' + max + ' 個字元，請確認雕刻內容');
+      }
+      update();
+    }
+    input.addEventListener('input', limitEntry);
+    input.addEventListener('compositionend', limitEntry);
     window.addEventListener('resize', preview);
     $('#newOrderButton').addEventListener('click', reset);
     form.addEventListener('submit', async event => {

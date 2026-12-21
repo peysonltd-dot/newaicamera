@@ -71,8 +71,8 @@ input:focus, select:focus { border-color: #777; box-shadow: 0 0 0 3px rgba(30,30
 #charCounter, #plateCount { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; }
 .plate-mode .front-shell { max-width: 720px; }
 .plate-mode .brand-header { padding: 12px 0 24px; }
-.plate-mode .brand-header h1 { font-size: clamp(28px, 4vw, 38px); letter-spacing: .035em; }
-.plate-mode .eyebrow { color: #816134; }
+.plate-mode .brand-header h1 { margin: 0; font-size: clamp(28px, 4vw, 38px); letter-spacing: .035em; }
+.brand-header p:empty { display: none; }
 .plate-label { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; margin: 0 0 12px; }
 .plate-label span { font-size: 14px; font-variant-numeric: tabular-nums; border-radius: 50%; width: 26px; height: 26px; background: #f4eee4; color: #79582c; display: grid; place-items: center; }
 #plateStep .text-input-wrap, .plate-options { margin: 0 0 26px; }

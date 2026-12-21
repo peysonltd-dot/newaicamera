@@ -147,7 +147,7 @@ function defaultStore() {
         { id: 'horizontal', name: '橫式', en: 'Horizontal', canvasRatio: 2.85 }
       ],
       disabledProductColors: [],
-      maxChars: 20,
+      maxChars: 10,
       canvasRatio: 5,
       outputWidth: 2000,
       handwritingWidths: [6, 10, 14],
@@ -214,7 +214,7 @@ function publicConfig() {
   const fonts = availableFonts();
   return {
     ...store.config,
-    ...(store.config.nameplateMode ? { modes: ['typing'], eventSubtitle: '名牌雷雕' } : {}),
+    ...(store.config.nameplateMode ? { modes: ['typing'], eventSubtitle: '' } : {}),
     // Share the production glyph check with the cards; never send the guest's draft for preview.
     ...(store.config.nameplateMode ? { previewGlyphs: Object.fromEntries(
       fonts.filter(font => font.asset).map(font => [font.id, plateGlyphs[font.asset.split('/')[0]]])
@@ -396,7 +396,10 @@ app.post('/api/jobs', (req, res) => {
   const text = nameplate ? String(req.body?.text || '').trim().normalize('NFC') : safeText(req.body?.text, store.config.maxChars);
   const hasHandwriting = Boolean(req.body?.hasHandwriting);
   if (nameplate) {
-    if (typeof req.body.text !== 'string' || !text || [...text].length > store.config.maxChars ||
+    if ([...text].length > store.config.maxChars) {
+      return res.status(400).json({ success: false, error: '最多可輸入 ' + store.config.maxChars + ' 個字元，請縮短內容' });
+    }
+    if (typeof req.body.text !== 'string' || !text ||
         /[\r\n\t]/.test(text) || hasHandwriting || req.body.productColor || req.body.orientation ||
         !['zh','en'].includes(language) || typeof requestId !== 'string' || !/^[a-f0-9-]{32,36}$/i.test(requestId)) {
       return res.status(400).json({ success: false, error: '請確認姓名或暱稱、字數及語言' });
